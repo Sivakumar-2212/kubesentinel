@@ -1,0 +1,7 @@
+allowed_cidrs     = ["YOUR.PUBLIC.IP.ADDRESS/32"]
+github_repository = "YOUR_GITHUB_USERNAME/kubesentinel"
+# Needed for repositories created after 15 July 2026:
+#   gh api users/YOUR_GITHUB_USERNAME --jq .id
+#   gh api repos/YOUR_GITHUB_USERNAME/kubesentinel --jq .id
+github_owner_id = ""
+github_repo_id  = ""

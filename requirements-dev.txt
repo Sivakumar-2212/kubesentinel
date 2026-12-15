@@ -1,0 +1,4 @@
+-r controller/requirements.txt
+-r backend/requirements.txt
+pytest>=8
+ruff>=0.9

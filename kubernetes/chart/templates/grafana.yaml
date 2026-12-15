@@ -1,0 +1,59 @@
+{{- if .Values.grafana.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: grafana}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - {name: Prometheus, uid: prom, type: prometheus, url: "http://prometheus:9090", isDefault: true}
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - {name: kubesentinel, type: file, options: {path: /var/lib/dashboards}}
+  kubesentinel.json: |
+{{ .Files.Get "files/dashboard.json" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: grafana}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: grafana}}
+  template:
+    metadata:
+      labels: {app: grafana}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 472, fsGroup: 472}
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.3.3
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: GF_SERVER_ROOT_URL, value: "%(protocol)s://%(domain)s/grafana/"}
+            - {name: GF_SERVER_SERVE_FROM_SUB_PATH, value: "true"}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: kubesentinel-auth, key: grafana-password}}
+          ports: [{containerPort: 3000}]
+          readinessProbe: {httpGet: {path: /grafana/api/health, port: 3000}}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/ds.yaml, subPath: datasource.yaml}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/db.yaml, subPath: dashboards.yaml}
+            - {name: config, mountPath: /var/lib/dashboards/kubesentinel.json, subPath: kubesentinel.json}
+      volumes:
+        - name: config
+          configMap: {name: grafana}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: grafana}
+spec:
+  selector: {app: grafana}
+  ports: [{port: 3000}]
+{{- end }}

@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: controller}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: policies}
+data:
+  policies.yaml: |
+{{ .Files.Get "files/policies.yaml" | indent 4 }}
+{{- range .Values.watchNamespaces }}
+---
+# Least privilege: no delete, no create, no exec, no secrets, only in watched namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: kubesentinel-controller, namespace: {{ . }}}
+rules:
+  - apiGroups: [""]
+    resources: [pods, events]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: kubesentinel-controller, namespace: {{ . }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubesentinel-controller}
+subjects:
+  - {kind: ServiceAccount, name: controller, namespace: {{ $.Release.Namespace }}}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: controller}
+spec:
+  replicas: 1            # exactly one writer: two controllers would double-remediate
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: controller}}
+  template:
+    metadata:
+      labels: {app: controller}
+      annotations:
+        checksum/policies: {{ .Files.Get "files/policies.yaml" | sha256sum }}
+    spec:
+      serviceAccountName: controller
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: controller
+          image: {{ include "ks.image" (dict "root" . "name" "controller") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "ks.security" . | nindent 12 }}
+          env:
+            - {name: WATCH_NAMESPACES, value: {{ join "," .Values.watchNamespaces | quote }}}
+            - {name: BACKEND_URL, value: "http://backend:8000"}
+            - {name: PROMETHEUS_URL, value: "http://prometheus:9090"}
+            - {name: POLICY_FILE, value: /etc/kubesentinel/policies.yaml}
+            - name: CONTROLLER_TOKEN
+              valueFrom: {secretKeyRef: {name: kubesentinel-auth, key: controller-token}}
+          ports: [{containerPort: 9100}]
+          livenessProbe: {httpGet: {path: /metrics, port: 9100}, initialDelaySeconds: 10}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+          volumeMounts: [{name: policies, mountPath: /etc/kubesentinel}]
+      volumes:
+        - name: policies
+          configMap: {name: policies}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: controller}
+spec:
+  selector: {app: controller}
+  ports: [{port: 9100}]

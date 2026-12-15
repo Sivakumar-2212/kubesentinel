@@ -1,0 +1,16 @@
+# Dashboard and API only, for quick UI work. The controller needs a cluster (see kubernetes/kind-up.sh).
+services:
+  redis:
+    image: redis:7-alpine
+  backend:
+    build: {context: ., dockerfile: docker/backend.Dockerfile}
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OPERATOR_TOKEN: local-operator-token-change-me
+      CONTROLLER_TOKEN: local-controller-token-change-me
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: [redis]
+  frontend:
+    build: {context: ., dockerfile: docker/frontend.Dockerfile}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [backend]

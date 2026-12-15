@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: backend}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: backend}}
+  template:
+    metadata: {labels: {app: backend}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: backend
+          image: {{ include "ks.image" (dict "root" . "name" "backend") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: {{- include "ks.security" . | nindent 12 }}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: kubesentinel-auth, key: redis-password}}
+            - {name: REDIS_URL, value: "redis://:$(REDIS_PASSWORD)@redis:6379/0"}
+            - name: OPERATOR_TOKEN
+              valueFrom: {secretKeyRef: {name: kubesentinel-auth, key: operator-token}}
+            - name: CONTROLLER_TOKEN
+              valueFrom: {secretKeyRef: {name: kubesentinel-auth, key: controller-token}}
+          ports: [{containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /healthz, port: 8000}}
+          resources:
+            requests: {cpu: 50m, memory: 80Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend}
+spec:
+  selector: {app: backend}
+  ports: [{port: 8000}]

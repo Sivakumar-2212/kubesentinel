@@ -1,0 +1,23 @@
+image:
+  registry: ghcr.io/CHANGE-ME/kubesentinel
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# Namespaces the controller may remediate. RBAC is granted only in these.
+watchNamespaces: [demo]
+
+ingress:
+  enabled: true
+  className: ""        # empty = cluster default (Traefik on K3s)
+
+redis:
+  storage: 1Gi
+
+prometheus:
+  highCpuCores: 0.15   # average cores per pod that fires HighCpuUsage
+
+grafana:
+  enabled: true
+
+demoApp:
+  enabled: true

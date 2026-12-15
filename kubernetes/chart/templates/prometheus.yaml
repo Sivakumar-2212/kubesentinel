@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: prometheus}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: kubesentinel-prometheus}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: kubesentinel-prometheus}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kubesentinel-prometheus}
+subjects:
+  - {kind: ServiceAccount, name: prometheus, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: prometheus}
+data:
+  prometheus.yml: |
+    global: {scrape_interval: 10s, evaluation_interval: 10s}
+    rule_files: [/etc/prometheus/alerts.yml]
+    scrape_configs:
+      - job_name: cadvisor
+        scheme: https
+        metrics_path: /metrics/cadvisor
+        kubernetes_sd_configs: [{role: node}]
+        authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+        tls_config: {insecure_skip_verify: true}   # kubelet uses a self-signed certificate
+      - job_name: kubesentinel
+        static_configs: [{targets: ["controller:9100", "backend:8000"]}]
+  alerts.yml: |
+    groups:
+      - name: kubesentinel
+        rules:
+          - alert: HighCpuUsage
+            # deployment name = pod name minus the ReplicaSet hash and pod suffix
+            expr: >
+              avg by (namespace, deployment) (label_replace(
+                rate(container_cpu_usage_seconds_total{namespace=~"{{ join "|" .Values.watchNamespaces }}",container!="",container!="POD"}[1m]),
+                "deployment", "$1", "pod", "(.+)-[a-z0-9]+-[a-z0-9]{5}")) > {{ .Values.prometheus.highCpuCores }}
+            for: 30s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prometheus}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prometheus}}
+  template:
+    metadata:
+      labels: {app: prometheus}
+      annotations:
+        checksum/config: {{ printf "%v%v" .Values.prometheus .Values.watchNamespaces | sha256sum }}
+    spec:
+      serviceAccountName: prometheus
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/data",
+                 "--storage.tsdb.retention.time=24h"]
+          securityContext: {{- include "ks.security" . | nindent 12 }}
+          ports: [{containerPort: 9090}]
+          readinessProbe: {httpGet: {path: /-/ready, port: 9090}}
+          resources:
+            requests: {cpu: 50m, memory: 200Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus}
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: config
+          configMap: {name: prometheus}
+        - name: data
+          emptyDir: {sizeLimit: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prometheus}
+spec:
+  selector: {app: prometheus}
+  ports: [{port: 9090}]

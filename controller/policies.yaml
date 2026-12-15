@@ -1,0 +1,26 @@
+# Guardrails for automated remediation. Mounted into the controller as a ConfigMap.
+global:
+  dry_run: false
+  poll_seconds: 5
+  unready_grace_seconds: 60      # Running-but-not-ready for this long = incident
+  recent_release_seconds: 900    # a failure this soon after a rollout is blamed on the rollout
+  verify_timeout_seconds: 150    # action must lead to a healthy rollout within this
+  verify_stable_seconds: 30      # ...and stay healthy this long
+  approval_ttl_seconds: 1800
+  window_seconds: 1800           # sliding window for attempt limits
+  max_actions_per_window: 5      # per deployment, all actions combined
+  max_actions_global_per_hour: 10
+  protected_namespaces: [kube-system, kube-public, kube-node-lease, kubesentinel]
+
+# action: restart | rollback | scale_up | increase_memory | none
+# mode:   auto (execute) | approval (wait for a human) | escalate (never execute)
+rules:
+  bad_release:   {action: rollback,        mode: auto,     max_attempts: 1, cooldown_seconds: 300, severity: high}
+  image_pull:    {action: rollback,        mode: auto,     max_attempts: 1, cooldown_seconds: 300, severity: high}
+  app_crash:     {action: restart,         mode: auto,     max_attempts: 2, cooldown_seconds: 120, severity: medium}
+  unready:       {action: restart,         mode: auto,     max_attempts: 1, cooldown_seconds: 120, severity: medium}
+  high_cpu:      {action: scale_up,        mode: auto,     max_attempts: 2, cooldown_seconds: 180, severity: medium, max_replicas: 4}
+  oom_killed:    {action: increase_memory, mode: approval, max_attempts: 1, cooldown_seconds: 300, severity: high, max_memory_mi: 512}
+  config_error:  {action: rollback,        mode: approval, max_attempts: 1, cooldown_seconds: 300, severity: high}
+  unschedulable: {action: none,            mode: escalate, max_attempts: 0, cooldown_seconds: 0,   severity: high}
+  unknown:       {action: none,            mode: escalate, max_attempts: 0, cooldown_seconds: 0,   severity: high}

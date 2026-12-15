@@ -1,0 +1,11 @@
+node_modules/
+dist/
+__pycache__/
+.venv/
+.env
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+.pytest_cache/
+.ruff_cache/
